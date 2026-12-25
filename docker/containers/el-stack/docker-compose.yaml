@@ -21,14 +21,28 @@ services:
       - cluster.initial_master_nodes=es01,es02,es03
       # 可能ならメモリをロックしスワップを避ける（ulimits.memlock とセット）
       - bootstrap.memory_lock=true
-      # 認証などのセキュリティ機能をオフ
-      - xpack.security.enabled=false
-      # クライアント向け HTTP（9200）を HTTPS にしない
-      - xpack.security.http.ssl.enabled=false
-      # ノード間通信を TLS にしない
-      - xpack.security.transport.ssl.enabled=false
-      # JVM ヒープなど（.env の -Xms1g -Xmx1g）
+      # 管理者 elastic のパスワード（.env）
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      # 認証をオン
+      - xpack.security.enabled=true
+      # 9200 番を HTTPS にする
+      - xpack.security.http.ssl.enabled=true
+      - xpack.security.http.ssl.key=certs/es01/es01.key
+      - xpack.security.http.ssl.certificate=certs/es01/es01.crt
+      - xpack.security.http.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.http.ssl.verification_mode=certificate
+      # ノード間（9300 番）を TLS にする
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.key=certs/es01/es01.key
+      - xpack.security.transport.ssl.certificate=certs/es01/es01.crt
+      - xpack.security.transport.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.verification_mode=certificate
+      - xpack.license.self_generated.type=${LICENSE}
+      # Java に渡すメモリ指定（Elasticsearch は Java で動作するため）
       - ES_JAVA_OPTS=${ES_JAVA_OPTS}
+    depends_on:
+      setup:
+        condition: service_healthy
     ulimits:
       memlock:
        # メモリロックの上限(スワップを避けるため無制限: -1)
@@ -36,6 +50,7 @@ services:
         hard: -1
     volumes:
       - es01-data:/usr/share/elasticsearch/data
+      - certs:/usr/share/elasticsearch/config/certs
     ports:
       - ${ES_PORT}:9200
     mem_limit: ${MEM_LIMIT}
@@ -52,16 +67,30 @@ services:
       - discovery.seed_hosts=es01,es02,es03
       - cluster.initial_master_nodes=es01,es02,es03
       - bootstrap.memory_lock=true
-      - xpack.security.enabled=false
-      - xpack.security.http.ssl.enabled=false
-      - xpack.security.transport.ssl.enabled=false
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=true
+      - xpack.security.http.ssl.key=certs/es02/es02.key
+      - xpack.security.http.ssl.certificate=certs/es02/es02.crt
+      - xpack.security.http.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.http.ssl.verification_mode=certificate
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.key=certs/es02/es02.key
+      - xpack.security.transport.ssl.certificate=certs/es02/es02.crt
+      - xpack.security.transport.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.verification_mode=certificate
+      - xpack.license.self_generated.type=${LICENSE}
       - ES_JAVA_OPTS=${ES_JAVA_OPTS}
+    depends_on:
+      setup:
+        condition: service_healthy
     ulimits:
       memlock:
         soft: -1
         hard: -1
     volumes:
       - es02-data:/usr/share/elasticsearch/data
+      - certs:/usr/share/elasticsearch/config/certs
     mem_limit: ${MEM_LIMIT}
 
   #-------------------------------------
@@ -76,16 +105,30 @@ services:
       - discovery.seed_hosts=es01,es02,es03
       - cluster.initial_master_nodes=es01,es02,es03
       - bootstrap.memory_lock=true
-      - xpack.security.enabled=false
-      - xpack.security.http.ssl.enabled=false
-      - xpack.security.transport.ssl.enabled=false
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=true
+      - xpack.security.http.ssl.key=certs/es03/es03.key
+      - xpack.security.http.ssl.certificate=certs/es03/es03.crt
+      - xpack.security.http.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.http.ssl.verification_mode=certificate
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.key=certs/es03/es03.key
+      - xpack.security.transport.ssl.certificate=certs/es03/es03.crt
+      - xpack.security.transport.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.verification_mode=certificate
+      - xpack.license.self_generated.type=${LICENSE}
       - ES_JAVA_OPTS=${ES_JAVA_OPTS}
+    depends_on:
+      setup:
+        condition: service_healthy
     ulimits:
       memlock:
         soft: -1
         hard: -1
     volumes:
       - es03-data:/usr/share/elasticsearch/data
+      - certs:/usr/share/elasticsearch/config/certs
     mem_limit: ${MEM_LIMIT}
 
   #-------------------------------------
@@ -97,9 +140,15 @@ services:
     depends_on:
       - es01
     environment:
-      - ELASTICSEARCH_HOSTS=http://es01:9200
+      - ELASTICSEARCH_HOSTS=https://es01:9200
+      - ELASTICSEARCH_USERNAME=kibana_system
+      - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD}
+      - ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES=config/certs/ca/ca.crt
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=${KIBANA_ENCRYPTION_KEY}
       # UIの言語 (有効値は en / ja-JP / zh-CN / fr-FR)
       - I18N_LOCALE=ja-JP
+    volumes:
+      - certs:/usr/share/kibana/config/certs
     ports:
       - ${KIBANA_PORT}:5601
     mem_limit: ${KIBANA_MEM_LIMIT}
