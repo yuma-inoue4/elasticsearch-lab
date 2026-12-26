@@ -228,6 +228,33 @@ services:
       interval: 1s
       timeout: 5s
       retries: 120
+#-------------------------------------
+# Floot Server
+#-------------------------------------
+  fleet-server:
+    image: docker.elastic.co/beats/elastic-agent:${STACK_VERSION}
+    container_name: fleet-server
+    user: root
+    depends_on:
+      - kibana
+    environment:
+      # agentをFleetとして起動する
+      - FLEET_SERVER_ENABLE=true
+      # 外部からの8220宛(自身)の通信を許可する
+      - FLEET_SERVER_HOST=0.0.0.0
+      # Fleetの接続先を定義(es01)
+      - FLEET_SERVER_ELASTICSEARCH_HOST=https://es01:9200
+      # 上記接続先を信頼するための、CAファイルの格納場所を定義
+      - FLEET_SERVER_ELASTICSEARCH_CA=/usr/share/elastic-agent/certs/ca/ca.crt
+      # FleetがESに入るた目の鍵
+      - FLEET_SERVER_SERVICE_TOKEN=${FLEET_SERVER_SERVICE_TOKEN}
+      # 使用するポリシーのID
+      - FLEET_SERVER_POLICY_ID=fleet-server-policy
+    volumes:
+      - certs:/usr/share/elastic-agent/certs
+    ports:
+      - 8220:8220
+    mem_limit: ${KIBANA_MEM_LIMIT}
 
 #-------------------------------------
 # volumes

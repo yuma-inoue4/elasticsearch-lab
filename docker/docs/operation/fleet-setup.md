@@ -321,22 +321,123 @@ Kibana にログインし、管理 → Fleet を開く。
 
 ```plaintext
 何をするか:
-  Kibana の Fleet 画面で Fleet Server の追加操作を開き、必要な値を控える。
+  Kibana の Fleet 画面で、あとから Fleet Server を起動するための材料を揃える。
+  起動そのものは手順10以降で行う。
+
+  次の4つをする。
+  1. 今の Elasticsearch の証明書のフィンガープリントを確認する
+     (接続先が本物か確かめるため、証明書の識別番号を確認する)
+  2. Fleet Server の URL を https://localhost:8220 で登録する
+  3. データの送り先を https://es01:9200 に直す
+     (初期値は http://localhost:9200 のため)
+  4. Quick Start で Fleet Server 用ポリシーを作り、次の3つをメモする
+     - サービス用トークン (Fleet Server が ES に入るための鍵)
+     - ポリシー ID (Fleet Server 用の指示書の番号)
+     - Elasticsearch の URL (ポリシー、メトリクス等の集積場所)
 
 何のためか:
   Fleet Server の起動には、サービス用トークンとポリシー ID が必要。
   これらの値は自分で作らず、Fleet 画面が発行する。
+  受付 URL が未登録だと、ポリシー生成へ進めない。
+  送り先が初期値のままだと、あとで Fleet Server が ES に届かない。
+  フィンガープリントは、接続先の ES が本物かを確かめるために使う。
 
 補足:
-  Quick start は検証用に証明書などを簡略化した始め方。このラボではこちらを使う。
+  Fleet Server の URL は https://localhost:8220。
+  初期表示の https://fleet-server-host.com:8220 は入力例。
+  ホスト欄へ直接打つだけでは登録されない。先に 設定 で登録する。
+  Elasticsearch の送り先は https://es01:9200。
+  初期値の http://localhost:9200 や、https://localhost:9200 のままでは使えない。
+  フィンガープリントの計算は CUI、画面への貼り付けは GUI。
+  画面の install コマンドは値を控えるために見る。Mac では実行しない。
   控える値は、サービス用トークン、ポリシー ID、Elasticsearch の URL。
   この時点では Fleet Server コンテナはまだ無くてよい。
-  画面を閉じると値を見失うことがあるので、控えてから次へ進む。
+  画面を閉じるとトークンを見失うことがあるので、控えてから次へ進む。
+  手順10へ進む前に、設定画面の出力ホストが https://es01:9200 であることを確認する。
 ```
 
-1. Fleet → Fleet Server を追加
-2. Quick start を選ぶ
-3. サービス用トークン、ポリシー ID、ES の URL を控える
+作業場所は `docker/containers/el-stack/`。
+
+## 9-1. 今の CA を取り直し、フィンガープリントを出す
+
+クラスタを作り直したあとは、手元の `ca.crt` が古いまま残ることがある。今の es01 から取り直す。証明書の中身は変えず、コピーして識別番号を出すだけ。
+
+```bash
+docker compose cp es01:/usr/share/elasticsearch/config/certs/ca/ca.crt ./ca.crt
+openssl x509 -in ./ca.crt -noout -fingerprint -sha256
+openssl x509 -in ./ca.crt -noout -fingerprint -sha256 | awk -F= '{print $2}' | tr -d ':'
+```
+
+1つ目の `openssl` は、コロン付きの番号を出す。表示例:
+
+```plaintext
+sha256 Fingerprint=AA:BB:CC:...
+```
+
+2つ目の `openssl` は、画面用に加工する。`Fingerprint=` とコロンを除く。表示例:
+
+```plaintext
+AABBCC...
+```
+
+画面に貼るのは、加工後の英数字だけの行。加工前の `AA:BB:CC:...` はコロンがあるのでエラーになる。エラー文は Base64 と出るが、このラボの Kibana 8.5.2 ではコロンを除いた16進を貼る。Base64 の値（末尾が `=` のもの）も、この画面では受け付けない。
+
+この値は `.env` には書かない。手順9-3の出力設定に貼る。貼るまで控えておく。忘れても、同じコマンドでもう一度出せる。
+
+## 9-2. Fleet Server の URL を登録する
+
+1. Kibana に `elastic` でログインし、Fleet を開く
+2. 上のタブから **設定** を開く
+3. **Fleetサーバーホスト** の **ホストを編集** を押す
+4. ホストURL に `https://localhost:8220` を入れる
+5. **設定を保存して適用** を押す
+6. 確認が出たら **保存してデプロイ** を押す
+7. 一覧に `https://localhost:8220` が出ていることを確認する
+
+保存確認の **保存してデプロイ** を押すまで、登録は残らない。すでに一覧にあれば、この小節は飛ばしてよい。
+
+## 9-3. Elasticsearch の出力を直す
+
+同じ **設定** 画面の **アウトプット** で、`default` / Elasticsearch の行を編集する。
+
+1. アクション列の編集（鉛筆）を押す
+2. ホスト を `https://es01:9200` に変える
+3. **Elasticsearch CA信頼できるフィンガープリント（任意）** に、手順9-1で加工した値（コロンなしの16進）を入れる
+4. **設定を保存して適用** を押す
+5. 確認が出たら **保存してデプロイ** を押す
+6. 一覧のホストが `https://es01:9200` になっていることを確認する
+7. もう一度編集を開き、フィンガープリント欄に値が入っていることを確認する
+
+Fleet Server は Docker ネットワーク上の `es01` へ HTTPS で繋ぐ。`localhost:9200` は Fleet Server コンテナ自身を指すので使えない。ホストが `https://localhost:9200` のままでも、手順10へは進まない。
+
+## 9-4. Quick Start でポリシーを作り、値を控える
+
+1. 上のタブから **エージェント** を開く
+2. **Quick Start** が選ばれていることを確認する
+3. **Fleetサーバーホスト** で `https://localhost:8220` を選ぶ
+4. **Fleetサーバーポリシーの生成** を押す
+5. **Fleetサーバーポリシーが作成されました。** と出るまで待つ
+6. **2 Fleetサーバーを一元化されたホストにインストール** に出るコマンドから、次を控える
+
+控える値:
+
+| 画面の項目 | 控える値 | このラボでの意味 |
+| --- | --- | --- |
+| `--fleet-server-service-token=` の右 | サービス用トークン | Fleet Server が ES に入る鍵。手順10で `.env` に書く |
+| `--fleet-server-policy=` の右 | ポリシー ID。例: `fleet-server-policy` | Fleet Server 用の指示書の番号 |
+| `--fleet-server-es=` の右 | 画面の ES URL | 表示が `https://localhost:9200` でも、compose には `https://es01:9200` を使う |
+
+Linux Tar / Mac / Windows のどれを開いても、控える3項目は同じ。コマンド自体は実行しない。
+
+今作ったポリシーは Fleet Server 用。中の統合は `fleet_server-1` と `system-1` の2つ。収集用 Agent のポリシーは、まだ作らない。
+
+ポリシー ID は、**エージェントポリシー** の **Fleet Server Policy** を開いても確認できる。URL 末尾が `fleet-server-policy` なら、その文字列が ID。
+
+手順10へ進む条件:
+
+- Fleetサーバーホストが `https://localhost:8220`
+- 出力ホストが `https://es01:9200`
+- サービス用トークンとポリシー ID を控えてある
 
 # 10. compose に Fleet Server を追加する
 
@@ -352,25 +453,40 @@ Kibana にログインし、管理 → Fleet を開く。
 補足:
   イメージの版は ES / Kibana と同じ 8.5.2。
   Elasticsearch へは https://es01:9200 で繋ぐ。
-  受付ポートは 8220。ホスト側にも公開すると、あとで確認しやすい。
-  CA の volume を渡すのは、es01 の HTTPS 証明書を信頼するため。
+  画面の --fleet-server-es が http://localhost:9200 でも、ここは https://es01:9200 にする。
+  受付ポートは 8220。ホスト側にも公開する。手順9の Fleet URL と揃える。
+  CA の volume と FLEET_SERVER_ELASTICSEARCH_CA は、es01 の HTTPS 証明書を信頼するため。
+  FLEET_SERVER_HOST=0.0.0.0 は、コンテナの外（Mac 側の localhost:8220）から届くようにするため。
+  user: root は、公式の Docker 例に合わせる。
 ```
 
+`docker-compose.yaml` の `services:` に次を追加する。`setup` より前でも後でもよい。
+
 ```yaml
-fleet-server:
-  image: docker.elastic.co/beats/elastic-agent:${STACK_VERSION}
-  container_name: fleet-server
-  depends_on:
-    - kibana
-  environment:
-    - FLEET_SERVER_ENABLE=true
-    - FLEET_SERVER_ELASTICSEARCH_HOST=https://es01:9200
-    - FLEET_SERVER_SERVICE_TOKEN=${FLEET_SERVER_SERVICE_TOKEN}
-    - FLEET_SERVER_POLICY_ID=（画面のポリシー ID）
-  volumes:
-    - certs:/usr/share/elastic-agent/certs
-  ports:
-    - 8220:8220
+  fleet-server:
+    image: docker.elastic.co/beats/elastic-agent:${STACK_VERSION}
+    container_name: fleet-server
+    user: root
+    depends_on:
+      - kibana
+    environment:
+      # agentをFleetとして起動する
+      - FLEET_SERVER_ENABLE=true
+      # 外部からの8220宛(自身)の通信を許可する
+      - FLEET_SERVER_HOST=0.0.0.0
+      # Fleetの接続先を定義(es01)
+      - FLEET_SERVER_ELASTICSEARCH_HOST=https://es01:9200
+      # 上記接続先を信頼するための、CAファイルの格納場所を定義
+      - FLEET_SERVER_ELASTICSEARCH_CA=/usr/share/elastic-agent/certs/ca/ca.crt
+      # FleetがESに入るた目の鍵
+      - FLEET_SERVER_SERVICE_TOKEN=${FLEET_SERVER_SERVICE_TOKEN}
+      # 使用するポリシーのID
+      - FLEET_SERVER_POLICY_ID=（画面のポリシー ID）
+    volumes:
+      - certs:/usr/share/elastic-agent/certs
+    ports:
+      - 8220:8220
+    mem_limit: ${KIBANA_MEM_LIMIT}
 ```
 
 `.env` にサービス用トークンを追加する。
@@ -379,21 +495,21 @@ fleet-server:
 FLEET_SERVER_SERVICE_TOKEN=（画面のトークン）
 ```
 
-画面に証明書関連の環境変数が出ていれば、それも足す。
+ポリシー ID は、手順9で控えた値を `FLEET_SERVER_POLICY_ID` に書く。Quick Start の既定は `fleet-server-policy`。
 
 # 11. Fleet Server を起動して確認する
 
 ```plaintext
 何をするか:
-  Fleet Server を起動し、Kibana の Fleet 画面で Healthy になることを確認する。
+  Fleet Server を起動し、Kibana の Fleet 画面で正常になることを確認する。
 
 何のためか:
   コンテナが Up でも、受付として動けていなければ Agent を登録できない。
-  Healthy なら、あとで Agent を登録できる状態。
+  正常なら、あとで Agent を登録できる状態。
 
 補足:
   先にログへエラーが出ていないかを見る。
-  Enrollment token は、あとで Agent を登録するときの合言葉。
+  登録トークンは、あとで Agent を登録するときの合言葉。
   Fleet URL は、Agent が繋ぐ受付の住所。
   この手順では、収集用 Agent の登録とデータ取り込みまではやらない。
 ```
@@ -404,9 +520,11 @@ docker compose ps
 docker compose logs fleet-server
 ```
 
-Fleet の Agents で Fleet Server が Healthy になること。
+`fleet-server` が Up であること。続けて Kibana の Fleet → **エージェント** で、Fleet Server が正常になること。
+
+手順9の画面が **3 接続の確認** のままなら、接続完了の表示も見る。
 
 控える:
 
 - Fleet URL: `https://localhost:8220`
-- Enrollment token: Fleet → Enrollment tokens
+- 登録トークン: Fleet → **登録トークン**
